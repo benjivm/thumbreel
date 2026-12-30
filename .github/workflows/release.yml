@@ -1,0 +1,123 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  # a trial build without a tag: binaries as workflow artifacts, the image built and smoke-tested, nothing published
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            asset: thumbreel-x86_64-linux
+            docker_arch: amd64
+          - target: aarch64-unknown-linux-musl
+            asset: thumbreel-aarch64-linux
+            docker_arch: arm64
+    runs-on: ubuntu-latest
+    env:
+      # the aarch64 test binaries run under qemu's user-mode emulation
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER: qemu-aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      # .cargo/config.toml builds both targets with clang, llvm-ar and rust-lld (from the Rust toolchain); the
+      # runner may only have versioned llvm tools, so install the unversioned ones
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm qemu-user
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          cp target/${{ matrix.target }}/release/thumbreel ${{ matrix.asset }}
+          file ${{ matrix.asset }} | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
+          sha256sum ${{ matrix.asset }} > ${{ matrix.asset }}.sha256
+          mkdir -p docker-bin && cp ${{ matrix.asset }} docker-bin/thumbreel-${{ matrix.docker_arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
+            docker-bin/
+          if-no-files-found: error
+
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+      - name: Binaries into the build context
+        run: |
+          mkdir -p docker/bin
+          cp artifacts/*/docker-bin/* docker/bin/
+          ls -l docker/bin
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Smoke test each arch
+        run: |
+          for arch in amd64 arm64; do
+            echo "== $arch"
+            docker buildx build --platform linux/$arch --load -t thumbreel:test-$arch docker
+            docker run --rm --platform linux/$arch thumbreel:test-$arch --version
+            ff() { docker run --rm --platform linux/$arch --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg thumbreel:test-$arch -hide_banner "$@"; }
+            for f in tonemapx scale_vaapi scale_cuda; do
+              ff -h filter=$f | grep -q "^Filter $f" || { echo "no $f filter in the $arch image"; exit 1; }
+              echo "filter $f: ok"
+            done
+          done
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/thumbreel
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker
+          platforms: linux/amd64,linux/arm64
+          push: ${{ startsWith(github.ref, 'refs/tags/') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    needs: [build, image]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd artifacts
+          sha256sum -c thumbreel-*.sha256
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+            thumbreel-x86_64-linux thumbreel-x86_64-linux.sha256 thumbreel-aarch64-linux thumbreel-aarch64-linux.sha256

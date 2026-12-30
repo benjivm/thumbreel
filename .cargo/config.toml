@@ -1,0 +1,19 @@
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# ring (rustls's crypto) has C and asm parts: these cross builds (from macOS or any Linux, either arch) needs clang and llvm-ar on PATH (on macOS:
+# brew install llvm, then put "$(brew --prefix llvm)/bin" first on PATH; Apple's ar writes archives lld can't use).
+# No musl headers are needed: ring's NOSTDLIBINC mode uses only clang's freestanding headers, and clang's stddef.h
+# defers to a system musl header whenever __musl__ is defined, hence the -U.
+[env]
+CC_x86_64_unknown_linux_musl = "clang"
+AR_x86_64_unknown_linux_musl = "llvm-ar"
+CFLAGS_x86_64_unknown_linux_musl = "-ffreestanding -U__musl__ -DRING_CORE_NOSTDLIBINC=1"
+CC_aarch64_unknown_linux_musl = "clang"
+AR_aarch64_unknown_linux_musl = "llvm-ar"
+CFLAGS_aarch64_unknown_linux_musl = "-ffreestanding -U__musl__ -DRING_CORE_NOSTDLIBINC=1"
