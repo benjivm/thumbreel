@@ -93,8 +93,9 @@ sudo install -m 755 target/release/thumbreel /usr/local/bin/thumbreel
 
 ## Docker
 
-`ghcr.io/benjivm/thumbreel` (amd64 and arm64) holds thumbreel and jellyfin-ffmpeg, which brings its own VAAPI drivers
-(Intel iHD and i965, AMD radeonsi), so the host needs only the kernel driver and `/dev/dri`. By default it runs
+`ghcr.io/benjivm/thumbreel` (amd64 and arm64) holds thumbreel and jellyfin-ffmpeg. On amd64 that brings its own VAAPI
+drivers (Intel iHD and i965, AMD radeonsi), so the host needs only the kernel driver and `/dev/dri`. On arm64
+jellyfin-ffmpeg has no VAAPI, so decoding runs on the CPU (or CUDA, untested). By default it runs
 `--every 300`: a run, then another 5 minutes after it ends, until the container stops.
 
 Mount Plex's config dir (the one holding `Library/`) at `/config`, where thumbreel finds the data dir, and the media
@@ -129,7 +130,7 @@ environment:
     - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
 ```
 
-jellyfin-ffmpeg in the image already has CUDA, NVDEC and `scale_cuda`. CUDA is experimental.
+jellyfin-ffmpeg in the amd64 image already has CUDA, NVDEC and `scale_cuda`. CUDA is experimental.
 
 ## Plex data dir
 

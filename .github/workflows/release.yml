@@ -87,12 +87,14 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Smoke test each arch
         run: |
+          # jellyfin-ffmpeg's arm64 build has no VAAPI; only tonemapx is required there
+          declare -A filters=([amd64]="tonemapx scale_vaapi scale_cuda" [arm64]="tonemapx")
           for arch in amd64 arm64; do
             echo "== $arch"
             docker buildx build --platform linux/$arch --load -t thumbreel:test-$arch docker
             docker run --rm --platform linux/$arch thumbreel:test-$arch --version
             ff() { docker run --rm --platform linux/$arch --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg thumbreel:test-$arch -hide_banner "$@"; }
-            for f in tonemapx scale_vaapi scale_cuda; do
+            for f in ${filters[$arch]}; do
               ff -h filter=$f | grep -q "^Filter $f" || { echo "no $f filter in the $arch image"; exit 1; }
               echo "filter $f: ok"
             done
