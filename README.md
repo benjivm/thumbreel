@@ -35,6 +35,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# should be the same as plex's
 User=root
 StateDirectory=thumbreel
 Environment=THUMBREEL_FFMPEG=/usr/lib/jellyfin-ffmpeg/ffmpeg
@@ -136,16 +137,16 @@ jellyfin-ffmpeg in the amd64 image already has CUDA, NVDEC and `scale_cuda`. CUD
 
 By default, thumbreel uses the first of these that holds a `Preferences.xml`:
 
-| # | Path                                                                             | Setup                                        |
-| - | -------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1 | `$PLEX_MEDIA_SERVER_APPLICATION_SUPPORT_DIR/Plex Media Server`                   | Plex's own variable, set by its systemd unit |
-| 2 | `/var/lib/plexmediaserver/Library/Application Support/Plex Media Server`         | Debian, Ubuntu, Fedora, CentOS               |
-| 3 | `/config/Library/Application Support/Plex Media Server`                          | Docker: linuxserver/plex, plexinc/pms-docker |
-| 4 | `/var/snap/plexmediaserver/common/Library/Application Support/Plex Media Server` | snap                                         |
-| 5 | `/volume1/PlexMediaServer/AppData/Plex Media Server`                             | Synology DSM 7                               |
-| 6 | `/volume1/Plex/Library/Application Support/Plex Media Server`                    | Synology DSM 6                               |
-| 7 | `/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer/Library/Plex Media Server`          | QNAP                                         |
-| 8 | `/usr/local/plexdata/Plex Media Server`                                          | FreeBSD                                      |
+| #   | Path                                                                             | Setup                                        |
+| --- | -------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1   | `$PLEX_MEDIA_SERVER_APPLICATION_SUPPORT_DIR/Plex Media Server`                   | Plex's own variable, set by its systemd unit |
+| 2   | `/var/lib/plexmediaserver/Library/Application Support/Plex Media Server`         | Debian, Ubuntu, Fedora, CentOS               |
+| 3   | `/config/Library/Application Support/Plex Media Server`                          | Docker: linuxserver/plex, plexinc/pms-docker |
+| 4   | `/var/snap/plexmediaserver/common/Library/Application Support/Plex Media Server` | snap                                         |
+| 5   | `/volume1/PlexMediaServer/AppData/Plex Media Server`                             | Synology DSM 7                               |
+| 6   | `/volume1/Plex/Library/Application Support/Plex Media Server`                    | Synology DSM 6                               |
+| 7   | `/share/CACHEDEV1_DATA/.qpkg/PlexMediaServer/Library/Plex Media Server`          | QNAP                                         |
+| 8   | `/usr/local/plexdata/Plex Media Server`                                          | FreeBSD                                      |
 
 Pass `--plex-data` to specify manually.
 
@@ -153,10 +154,3 @@ Pass `--plex-data` to specify manually.
 
 thumbreel takes one frame every `GenerateBIFFrameInterval` seconds (Plex's own setting for its previews, default 2;
 read from the server, else `Preferences.xml`), so its previews match what Plex would make. Valid values are 1 to 60; others log a warning and fall back to 2.
-
-## A note on file ownership
-
-As root, thumbreel gives the directories and previews it creates to the owner of `Media/localhost` in the Plex data
-dir, so Plex can still change or remove them. Any root-owned directory on the path to a preview it writes goes to that
-owner too. As Plex's user, everything is already Plex's. As any other user, the previews belong to that user and Plex
-can only read them.
